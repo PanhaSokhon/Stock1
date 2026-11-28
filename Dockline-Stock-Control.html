@@ -1,0 +1,668 @@
+<!doctype html>
+<html lang="en">
+<!--
+  Dockline Stock Control — standalone single-file app.
+  Double-click to open in Chrome/Edge. No Node.js, no install, no internet required
+  (fonts degrade gracefully). Data is saved in this browser + exportable as .xlsx / CSV / JSON backup.
+  Google Sheets sync: paste one Apps Script URL (instructions inside Setup).
+-->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dockline — Stock Check-in / Check-out (standalone)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --rail: #101C26; --ink: #14212B; --muted: #5C6C77;
+  --paper: #EDF1F0; --panel: #FFFFFF; --line: #D9E2E4; --line-soft: #E7EEED;
+  --in: #0E7C6B; --in-deep: #0A5D50; --out: #B44322; --warn: #B57E0A;
+  --shadow: 0 1px 2px rgba(20,33,43,.06), 0 8px 24px -18px rgba(20,33,43,.35);
+  --display: 'Archivo','Segoe UI',system-ui,sans-serif;
+  --body: 'IBM Plex Sans',system-ui,sans-serif;
+  --mono: 'IBM Plex Mono',ui-monospace,Consolas,monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.45 var(--body); min-height: 100vh; display: flex; flex-direction: column; }
+.card-head h2, .bigbtn, .seg-btn, .tab, .stat-lbl, .xtbtn, .ghostbtn { font-family: var(--display); }
+.mono { font-family: var(--mono); }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--in); outline-offset: 2px; border-radius: 4px; }
+.rail { position: sticky; top: 0; z-index: 40; display: flex; align-items: center; gap: 28px; background: var(--rail); color: #E9EFF0; padding: 0 24px; height: 60px; border-bottom: 3px solid var(--in); }
+.brand { display: flex; align-items: center; gap: 10px; }
+.mark { color: #5FD3BC; display: grid; place-items: center; }
+.wordmark { font: 800 19px/1 var(--display); letter-spacing: .04em; }
+.wordmark em { display: block; font: 500 10.5px/1.4 var(--mono); font-style: normal; letter-spacing: .22em; text-transform: uppercase; color: #8FA3AD; margin-top: 3px; }
+.tabs { display: flex; gap: 4px; margin-left: 8px; }
+.tab { background: none; border: 0; color: #93A6B1; font-size: 12.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; padding: 20px 14px; border-bottom: 3px solid transparent; margin-bottom: -3.5px; }
+.tab:hover { color: #DDE7E9; }
+.tab.is-active { color: #fff; border-bottom-color: #5FD3BC; }
+.sheet-pill { margin-left: auto; display: flex; align-items: center; gap: 8px; font: 500 12.5px var(--mono); background: #1B2A36; border: 1px solid #2C3E4B; padding: 7px 14px; border-radius: 999px; }
+.sheet-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: #7C8B96; }
+.sheet-pill.is-ok .dot { background: #4CD9A8; box-shadow: 0 0 8px #4CD9A8aa; }
+.sheet-pill.is-pending .dot { background: #E8B54A; }
+.sheet-pill.is-error .dot { background: #E86A4A; }
+main { flex: 1; width: 100%; max-width: 1180px; margin: 0 auto; padding: 26px 24px 90px; }
+.view { display: none; } .view.is-active { display: block; animation: rise .3s ease both; }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; } }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
+.card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 16px 18px 0; }
+.card-head h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+.card-head .sub, .kbd-hint { color: var(--muted); font: 400 12px var(--body); }
+.kbd-hint b { font-family: var(--mono); }
+kbd { background: var(--line-soft); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 6px; font: 500 11.5px var(--mono); }
+.ops-grid { display: grid; grid-template-columns: 400px 1fr; gap: 22px; align-items: start; }
+.entry { position: relative; padding: 16px 18px 20px; overflow: hidden; }
+.field { display: flex; flex-direction: column; gap: 5px; margin-top: 14px; min-width: 0; }
+.lbl { font: 600 10.5px/1 var(--display); letter-spacing: .13em; text-transform: uppercase; color: var(--muted); }
+.lbl em { font-style: normal; font-weight: 400; text-transform: none; letter-spacing: 0; opacity: .75; }
+input, textarea { font: 400 14.5px var(--body); color: var(--ink); background: #FBFDFD; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; width: 100%; }
+::placeholder { color: #8CA0AA; opacity: 1; }
+.field--id { margin-top: 18px; }
+.field--id input { font: 600 22px/1.2 var(--mono); letter-spacing: .06em; padding: 13px 14px; text-transform: uppercase; border: 2px solid var(--ink); border-radius: 8px; background: #fff; }
+.field--id input::placeholder { text-transform: none; font-size: 15px; font-weight: 400; letter-spacing: 0; }
+.row { display: flex; gap: 10px; } .row .field { flex: 1; }
+.field--qty { flex: 0 0 108px; } .field--unit { flex: 0 0 84px; }
+.stepper { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
+.stepper input { border: 0; border-radius: 0; text-align: center; font: 600 15px var(--mono); }
+.st-btn { width: 34px; border: 0; background: var(--line-soft); font-size: 17px; font-weight: 700; color: var(--ink); }
+.st-btn:hover { background: #D7E2E0; }
+.submit-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 18px; }
+.bigbtn { display: flex; align-items: center; justify-content: center; gap: 9px; font-weight: 800; font-size: 14px; letter-spacing: .1em; color: #fff; border: 0; border-radius: 10px; padding: 15px 10px; box-shadow: inset 0 -3px 0 rgba(0,0,0,.22); transition: transform .06s ease, filter .15s ease; }
+.bigbtn:hover { filter: brightness(1.07); } .bigbtn:active { transform: translateY(2px); }
+.bigbtn--in { background: var(--in); } .bigbtn--out { background: var(--out); }
+.stamp { position: absolute; right: 20px; top: 46%; transform: translate(-50%,-50%) rotate(-8deg) scale(.6); opacity: 0; pointer-events: none; border: 3px double currentColor; border-radius: 6px; padding: 6px 14px; font: 800 26px/1 var(--display); letter-spacing: .08em; color: var(--in); }
+.stamp.in { color: var(--in); } .stamp.out { color: var(--out); }
+.stamp.on { animation: stamp 1s cubic-bezier(.2,.9,.25,1) forwards; }
+@keyframes stamp { 0% { opacity: 0; transform: translate(-50%,-50%) rotate(-8deg) scale(1.7); } 35% { opacity: .95; transform: translate(-50%,-50%) rotate(-8deg) scale(1); } 70% { opacity: .95; } 100% { opacity: 0; transform: translate(-50%,-50%) rotate(-8deg) scale(1); } }
+.board { display: flex; flex-direction: column; gap: 22px; }
+.stats { display: grid; grid-template-columns: repeat(4,1fr); gap: 12px; }
+.stat { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px 12px; box-shadow: var(--shadow); }
+.stat b { display: block; font: 600 30px/1.1 var(--mono); margin-top: 6px; font-variant-numeric: tabular-nums; }
+.stat-lbl { font-size: 10.5px; font-weight: 600; letter-spacing: .13em; text-transform: uppercase; color: var(--muted); }
+.stat--in b { color: var(--in); } .stat--out b { color: var(--out); }
+.feed-card { padding-bottom: 10px; }
+.feed { list-style: none; margin: 12px 0 0; padding: 0 16px 2px 8px; max-height: 430px; overflow: auto; scrollbar-gutter: stable; }
+.tk { display: grid; grid-template-columns: 96px 1fr 118px; align-items: center; gap: 10px; padding: 10px 6px; border-radius: 8px; animation: rise .25s ease both; }
+.tk + .tk { border-top: 1px dashed var(--line); }
+.tk:hover { background: #F6F9F9; }
+.tk .sig { display: flex; flex-direction: column; gap: 2px; }
+.tk .ref { font: 600 12px var(--mono); } .tk .time { font-size: 11.5px; color: var(--muted); }
+.tk .who { min-width: 0; } .tk .pid { font: 600 14px var(--mono); }
+.tk .pname { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tk .qty { text-align: right; font: 600 17px var(--mono); border-left: 1px dashed var(--line); padding-left: 12px; font-variant-numeric: tabular-nums; }
+.tk .qty small { display: block; font-size: 10.5px; font-family: var(--body); color: var(--muted); font-weight: 500; }
+.tk.is-in .qty { color: var(--in); } .tk.is-out .qty { color: var(--out); }
+.syncdot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-left: 6px; vertical-align: 2px; background: #B7C3C8; }
+.syncdot.ok { background: #2FA87F; } .syncdot.pending { background: #E0B23C; } .syncdot.error { background: #D4522E; } .syncdot.local { background: #A9B7BD; }
+.rep-toolbar { display: flex; flex-wrap: wrap; gap: 14px; align-items: end; justify-content: space-between; margin-bottom: 16px; }
+.seg { display: inline-flex; background: #DDE6E5; padding: 4px; border-radius: 10px; gap: 4px; }
+.seg-btn { border: 0; background: transparent; border-radius: 7px; padding: 9px 16px; font-size: 12.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.seg-btn.is-active { background: var(--panel); color: var(--ink); box-shadow: 0 1px 4px rgba(20,33,43,.18); }
+.filters { display: flex; gap: 10px; align-items: end; background: var(--panel); border: 1px solid var(--line); padding: 9px 12px; border-radius: 10px; }
+.fld { display: flex; flex-direction: column; gap: 3px; }
+.fld span { font: 600 9.5px var(--display); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.fld input { padding: 7px 9px; font: 400 13.5px var(--mono); width: 150px; }
+.fld--q input { width: 196px; }
+.ghostbtn { display: inline-flex; align-items: center; gap: 7px; text-decoration: none; background: var(--panel); color: var(--ink); border: 1px solid var(--line); font-size: 12px; font-weight: 600; letter-spacing: .05em; border-radius: 8px; padding: 8px 13px; }
+.ghostbtn:hover { border-color: #AEBFC5; background: #F7FAFA; }
+.ghostbtn.mini { padding: 2px 8px; font-size: 11px; }
+.ghostbtn.danger { color: var(--out); border-color: #E5C1B4; }
+.xtbtn { display: inline-flex; align-items: center; gap: 7px; text-decoration: none; background: #1D6A4E; color: #fff; border: 1px solid #1D6A4E; font-size: 12px; font-weight: 700; letter-spacing: .05em; border-radius: 8px; padding: 8px 14px; }
+.xtbtn:hover { background: #185C43; }
+.rep-summary { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; }
+.spacer { flex: 1; }
+.chip { font: 500 12px var(--mono); background: var(--ink); color: #E9EFF0; padding: 6px 13px; border-radius: 999px; white-space: nowrap; }
+.chip--win { background: var(--line-soft); color: var(--muted); border: 1px solid var(--line); }
+.table-card { overflow: auto; padding: 4px; }
+table.rep { width: 100%; border-collapse: collapse; min-width: 760px; }
+.rep th { position: sticky; top: 0; text-align: left; background: var(--ink); color: #E9EFF0; font: 600 10.5px var(--display); letter-spacing: .12em; text-transform: uppercase; padding: 11px 14px; }
+.rep td { padding: 9px 14px; border-bottom: 1px solid var(--line-soft); font-size: 13.5px; }
+.rep tbody tr:hover { background: #F5F8F8; }
+.rep .num { font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
+.rep .id { font: 600 13px var(--mono); }
+.rep .t-in { color: var(--in); font-weight: 600; } .rep .t-out { color: var(--out); font-weight: 600; }
+.badge { font: 600 10px var(--display); letter-spacing: .08em; text-transform: uppercase; padding: 3px 8px; border-radius: 999px; }
+.badge.ok { background: #E2F1EC; color: var(--in-deep); } .badge.pending { background: #FBF2DD; color: #8A6100; }
+.badge.error { background: #F9E9E3; color: #93361B; } .badge.local { background: var(--line-soft); color: var(--muted); }
+.empty { color: var(--muted); text-align: center; padding: 26px 18px; font-size: 13.5px; }
+.setup-grid { display: grid; grid-template-columns: 1.15fr .85fr; gap: 22px; align-items: start; }
+.setup-card, .conn-card { padding: 4px 18px 20px; }
+.setup-side { display: flex; flex-direction: column; gap: 22px; }
+.steps { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 9px; font-size: 13.5px; }
+.help { font-size: 13px; color: var(--muted); }
+.codebox pre { background: var(--rail); color: #CFE3DF; border-radius: 10px; padding: 14px 16px; font: 400 12px/1.55 var(--mono); overflow: auto; max-height: 300px; }
+.setup-actions { display: flex; align-items: center; gap: 12px; margin-top: 18px; flex-wrap: wrap; }
+.setup-msg { font: 500 13px var(--mono); }
+.setup-msg.is-ok { color: var(--in-deep); } .setup-msg.is-error { color: var(--out); }
+.conn { margin: 12px 0 0; font-size: 13.5px; }
+.conn dt { font: 600 10px var(--display); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-top: 10px; }
+.conn dd { margin: 2px 0 0; font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }
+.counter-strip { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.howto { margin: 12px 0 0; padding-left: 18px; font-size: 13.5px; color: #2E3D47; }
+.filebtn { position: relative; overflow: hidden; } .filebtn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.toasts { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); display: grid; gap: 8px; z-index: 90; width: min(92vw,480px); }
+.toast { background: var(--ink); color: #EDF2F3; padding: 12px 16px; border-radius: 10px; font-size: 13.5px; box-shadow: 0 10px 30px -10px rgba(10,20,30,.5); border-left: 4px solid var(--in); animation: rise .25s ease both; }
+.toast.is-error { border-left-color: var(--out); } .toast.is-warn { border-left-color: #E0B23C; }
+.foot { text-align: center; color: var(--muted); font-size: 12px; padding: 14px; }
+@media (max-width: 980px) {
+  .ops-grid, .setup-grid { grid-template-columns: 1fr; }
+  .stats { grid-template-columns: repeat(2,1fr); }
+  .rail { gap: 12px; padding: 0 12px; } .tabs { margin-left: 0; } .tab { padding: 20px 8px; font-size: 11.5px; } .sheet-pill { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<header class="rail">
+  <div class="brand">
+    <span class="mark" aria-hidden="true"><svg viewBox="0 0 32 32" width="26" height="26"><rect x="5.5" y="8.5" width="21" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M5.5 15h21M14 8.5v15" stroke="currentColor" stroke-width="2.4"/></svg></span>
+    <span class="wordmark">DOCKLINE<em>stock control · standalone</em></span>
+  </div>
+  <nav class="tabs" aria-label="Views">
+    <button class="tab is-active" data-view="ops">Operations</button>
+    <button class="tab" data-view="reports">Reports</button>
+    <button class="tab" data-view="setup">Setup</button>
+  </nav>
+  <div class="sheet-pill is-off" id="sheetPill"><span class="dot"></span><span id="sheetPillText">Local only</span></div>
+</header>
+
+<main>
+<section class="view is-active" id="view-ops">
+  <div class="ops-grid">
+    <form class="entry card" id="moveForm" autocomplete="off" novalidate>
+      <div class="card-head"><h2>New movement</h2><span class="kbd-hint">scan <b>ID</b> · <kbd>Enter</kbd> to log</span></div>
+      <label class="field field--id"><span class="lbl">ID Product</span>
+        <input id="fId" required placeholder="e.g. BOX-A102 or scan barcode" spellcheck="false"></label>
+      <div class="row">
+        <label class="field"><span class="lbl">Product name <em>auto-saves</em></span><input id="fName" list="knownProducts" placeholder="Ceramic mug 11oz"><datalist id="knownProducts"></datalist></label>
+        <label class="field field--qty"><span class="lbl">Qty</span>
+          <div class="stepper"><button type="button" class="st-btn" data-step="-1" aria-label="Decrease">−</button><input id="fQty" type="number" min="0.001" value="1" inputmode="decimal" required><button type="button" class="st-btn" data-step="1" aria-label="Increase">+</button></div>
+        </label>
+        <label class="field field--unit"><span class="lbl">Unit</span><input id="fUnit" placeholder="pcs" maxlength="12"></label>
+      </div>
+      <div class="row">
+        <label class="field"><span class="lbl">Operator / handler</span><input id="fOperator" placeholder="who moved it"></label>
+        <label class="field"><span class="lbl">Note <em>optional</em></span><input id="fNote" placeholder="PO number, supplier, destination…"></label>
+      </div>
+      <div class="submit-row">
+        <button type="submit" class="bigbtn bigbtn--in" data-type="IN"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M4 10h9M10 5.5 14.5 10 10 14.5M16 3v14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>CHECK IN</button>
+        <button type="submit" class="bigbtn bigbtn--out" data-type="OUT"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M16 10H7M10 5.5 5.5 10 10 14.5M4 3v14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>CHECK OUT</button>
+      </div>
+      <div class="stamp" id="stamp" aria-hidden="true"><span id="stampText">IN ✓</span></div>
+    </form>
+    <div class="board">
+      <div class="stats">
+        <div class="stat stat--in"><span class="stat-lbl">Today · in</span><b id="stIn">0</b></div>
+        <div class="stat stat--out"><span class="stat-lbl">Today · out</span><b id="stOut">0</b></div>
+        <div class="stat"><span class="stat-lbl">SKUs tracked</span><b id="stSku">0</b></div>
+        <div class="stat"><span class="stat-lbl">Units on hand</span><b id="stHand">0</b></div>
+      </div>
+      <div class="card feed-card">
+        <div class="card-head"><h2>Today’s manifest</h2><span class="sub" id="feedSub">—</span></div>
+        <ul class="feed" id="feed"></ul>
+        <p class="empty" id="feedEmpty">No movements yet today — log a check-in to start the manifest.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="view" id="view-reports">
+  <div class="rep-toolbar">
+    <div class="seg" role="tablist" aria-label="Report type">
+      <button class="seg-btn is-active" data-type="IN">Check-in report</button>
+      <button class="seg-btn" data-type="OUT">Check-out report</button>
+      <button class="seg-btn" data-type="STOCK">Stock on hand</button>
+    </div>
+    <div class="filters">
+      <label class="fld"><span>From</span><input type="date" id="rFrom"></label>
+      <label class="fld"><span>To</span><input type="date" id="rTo"></label>
+      <label class="fld fld--q"><span>Contains</span><input id="rQ" placeholder="ID / name / ref"></label>
+      <button class="ghostbtn" id="rRefresh">Apply</button>
+    </div>
+  </div>
+  <div class="rep-summary">
+    <span class="chip" id="chipCount">0 rows</span><span class="chip" id="chipQty">0 units</span><span class="chip chip--win" id="chipWin"></span>
+    <span class="spacer"></span>
+    <button class="ghostbtn" id="btnSync" style="display:none">Push pending to Sheets</button>
+    <button class="ghostbtn" id="btnCsv">Export CSV</button>
+    <button class="xtbtn" id="btnXlsx"><svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="m5.5 5.5 9 9m0-9-9 9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>Export Excel (.xlsx)</button>
+  </div>
+  <div class="card table-card">
+    <table class="rep" id="repTable"><tbody></tbody></table>
+    <p class="empty" id="repEmpty" hidden>Nothing in this window — widen the dates or clear the search.</p>
+  </div>
+</section>
+
+<section class="view" id="view-setup">
+  <div class="setup-grid">
+    <div class="card setup-card">
+      <div class="card-head"><h2>Store data in Google Sheets</h2></div>
+      <p class="help" style="margin-top:14px">This standalone file syncs through a free Google Apps Script webhook (2 minutes, one-time):</p>
+      <ol class="steps">
+        <li>Open (or create) your Google spreadsheet → menu <b>Extensions → Apps Script</b>.</li>
+        <li>Delete the editor contents, paste the code below (<button class="ghostbtn mini" id="btnCopyCode">Copy code</button>), then <b>Ctrl+S</b> to save.</li>
+        <li>Click <b>Deploy → New deployment → Web app</b>. Set <i>Execute as: Me</i> · <i>Who has access: Anyone</i> → <b>Deploy</b> (authorize when asked).</li>
+        <li>Copy the <b>Web app URL</b> (ends in <span class="mono">/exec</span>), paste it here, press <b>Test &amp; connect</b>. Done.</li>
+      </ol>
+      <div class="codebox">
+        <pre id="gsCode">const TAB_IN = 'CheckIn';      // rename here if you like
+const TAB_OUT = 'CheckOut';
+const TAB_STOCK = 'Stock';
+function doPost(e) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const d = JSON.parse(e.postData.contents);
+  if (d.movement) {
+    const m = d.movement; // [ref, ts, type, id, name, qty, unit, note, operator]
+    const sh = ss.getSheetByName(m[2] === 'IN' ? TAB_IN : TAB_OUT) || ss.insertSheet(m[2] === 'IN' ? TAB_IN : TAB_OUT);
+    if (sh.getLastRow() === 0) sh.appendRow(['Ref','Timestamp','Type','Product ID','Product Name','Qty','Unit','Note','Operator']);
+    sh.appendRow(m);
+  }
+  if (d.stock) {
+    const sh = ss.getSheetByName(TAB_STOCK) || ss.insertSheet(TAB_STOCK);
+    sh.clear(); d.stock.forEach(r => sh.appendRow(r));
+  }
+  return ContentService.createTextOutput(JSON.stringify({ok:true})).setMimeType(ContentService.MimeType.JSON);
+}</pre>
+      </div>
+      <label class="field" style="margin-top:14px"><span class="lbl">Apps Script Web app URL</span>
+        <input id="cWebApp" class="mono" placeholder="https://script.google.com/macros/s/…/exec"></label>
+      <div class="setup-actions">
+        <button class="xtbtn" id="btnConnect">Test &amp; connect</button>
+        <button class="ghostbtn" id="btnDisconnect">Disconnect</button>
+        <span id="setupMsg" class="setup-msg"></span>
+      </div>
+    </div>
+    <div class="setup-side">
+      <div class="card conn-card"><div class="card-head"><h2>Connection</h2></div><dl class="conn" id="connInfo"></dl><div class="counter-strip" id="counterStrip"></div></div>
+      <div class="card">
+        <div class="card-head"><h2>Your data lives in this browser</h2></div>
+        <ul class="howto"><li>Everything is stored on your computer (browser storage). Move it to another PC or browser with a backup file.</li></ul>
+        <div class="setup-actions">
+          <button class="xtbtn" id="btnBackup">Download backup (.json)</button>
+          <label class="ghostbtn filebtn">Restore backup<input type="file" id="fRestore" accept="application/json"></label>
+          <button class="ghostbtn danger" id="btnWipe">Clear all data</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<footer class="foot">Dockline standalone — no server, no install. Keep this .html file + a JSON backup and you own your data.</footer>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmtNum = n => (Math.round(n * 1e3) / 1e3).toLocaleString();
+const todayKey = () => new Date().toISOString().slice(0, 10);
+const fTime = iso => iso ? iso.slice(11, 16) : '';
+const fDT = iso => iso ? iso.slice(0, 10) + ' ' + iso.slice(11, 19) : '';
+
+/* ================= DATA (localStorage) ================= */
+const LS_DB = 'dockline.db.v1', LS_CFG = 'dockline.cfg.v1';
+let DB = (() => { try { const d = JSON.parse(localStorage.getItem(LS_DB)); if (d && Array.isArray(d.movements)) return d; } catch (e) {} return { counter: 0, products: {}, movements: [] }; })();
+let CFG = (() => { try { return JSON.parse(localStorage.getItem(LS_CFG)) || {}; } catch (e) { return {}; } })();
+const saveDB = () => localStorage.setItem(LS_DB, JSON.stringify(DB));
+const saveCfg = () => localStorage.setItem(LS_CFG, JSON.stringify(CFG));
+const norm = s => String(s || '').trim().toUpperCase().replace(/\s+/g, ' ').slice(0, 40);
+
+function ensureProduct(id, name, unit) {
+  const k = norm(id);
+  if (!DB.products[k]) DB.products[k] = { id: k, name: (name || '').trim() || k, unit: (unit || '').trim() || 'pcs' };
+  const p = DB.products[k];
+  if (name && name.trim()) p.name = name.trim();
+  if (unit && unit.trim()) p.unit = unit.trim();
+  return p;
+}
+function onHand() {
+  const o = {};
+  for (const m of DB.movements) o[m.productId] = (o[m.productId] || 0) + (m.type === 'IN' ? m.qty : -m.qty);
+  return o;
+}
+function addMovement({ type, productId, productName, unit, qty, note, operator }) {
+  DB.counter++;
+  const p = ensureProduct(productId, productName, unit);
+  const m = { ref: 'M-' + String(DB.counter).padStart(6, '0'), id: DB.counter, ts: new Date().toISOString(),
+    type, productId: p.id, productName: p.name, unit: p.unit, qty: Math.round(Number(qty) * 1e6) / 1e6,
+    note: (note || '').trim(), operator: (operator || '').trim(), sync: CFG.scriptUrl ? 'pending' : 'local' };
+  DB.movements.push(m); saveDB(); return m;
+}
+function filters() { return { from: $('#rFrom').value, to: $('#rTo').value, q: $('#rQ').value.trim().toUpperCase() }; }
+function matchF(f, m) {
+  const d = m.ts.slice(0, 10);
+  if (f.from && d < f.from) return false;
+  if (f.to && d > f.to) return false;
+  if (f.q && !(m.productId.includes(f.q) || m.productName.toUpperCase().includes(f.q) || m.ref.includes(f.q))) return false;
+  return true;
+}
+const rowsFor = (type, f) => DB.movements.filter(m => m.type === type && matchF(f, m)).sort((a, b) => a.ts < b.ts ? 1 : -1);
+function stockFor(f) {
+  const o = onHand(), t = { IN: {}, OUT: {} };
+  for (const m of DB.movements) if (matchF(f, m)) t[m.type][m.productId] = (t[m.type][m.productId] || 0) + m.qty;
+  return Object.values(DB.products)
+    .filter(p => !f.q || p.id.includes(f.q) || p.name.toUpperCase().includes(f.q))
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map(p => ({ productId: p.id, productName: p.name, unit: p.unit, onHand: o[p.id] || 0, inQty: t.IN[p.id] || 0, outQty: t.OUT[p.id] || 0 }));
+}
+const MV_HEADERS = ['Ref', 'Date time', 'Product ID', 'Product name', 'Qty', 'Unit', 'Note', 'Operator', 'Sheet status'];
+const SYNC_LABEL = { ok: 'Synced', pending: 'Queued', error: 'Sync error', local: 'Local only' };
+const mvRow = m => [m.ref, m.ts.replace('T', ' ').slice(0, 19), m.productId, m.productName, m.qty, m.unit, m.note, m.operator, SYNC_LABEL[m.sync] || m.sync];
+const windowNote = f => 'Report window ' + (f.from || 'start') + ' → ' + (f.to || 'today') + (f.q ? ' · match: ' + f.q : '');
+
+/* ================= xlsx writer (zero deps, "stored" zip entries) ================= */
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(u) { let c = 0xffffffff; for (let i = 0; i < u.length; i++) c = CRC_T[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+function colLetter(n) { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
+const xEsc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+function sheetXml(rows) {
+  let x = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+    + '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
+    + '<sheetFormatPr defaultColWidth="15" defaultRowHeight="15"/><cols><col min="1" max="14" width="18" customWidth="1"/></cols><sheetData>';
+  rows.forEach((row, ri) => {
+    const r = ri + 1; let cells = '';
+    row.forEach((val, ci) => {
+      if (val === null || val === undefined || val === '') return;
+      const ref = colLetter(ci + 1) + r;
+      if (typeof val === 'number' && isFinite(val)) cells += `<c r="${ref}"><v>${val}</v></c>`;
+      else cells += `<c r="${ref}" t="inlineStr"${ri === 0 ? ' s="1"' : ''}><is><t xml:space="preserve">${xEsc(val)}</t></is></c>`;
+    });
+    x += `<row r="${r}">${cells}</row>`;
+  });
+  return x + '</sheetData></worksheet>';
+}
+
+function buildXlsx(sheets) {
+  sheets = sheets.map(s => ({ name: String(s.name).replace(/[[\]:*?/\\]/g, '-').slice(0, 31) || 'Sheet', rows: s.rows }));
+  const enc = new TextEncoder();
+  const d = new Date();
+  const dTime = (d.getSeconds() >> 1) | (d.getMinutes() << 5) | (d.getHours() << 11);
+  const dDate = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  const parts = [], central = [];
+  let offset = 0;
+  const addFile = (name, bytes) => {
+    const nB = enc.encode(name), crc = crc32(bytes);
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true);
+    lh.setUint16(10, dTime, true); lh.setUint16(12, dDate, true); lh.setUint32(14, crc, true);
+    lh.setUint32(18, bytes.length, true); lh.setUint32(22, bytes.length, true);
+    lh.setUint16(26, nB.length, true);
+    parts.push(new Uint8Array(lh.buffer), nB, bytes);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true);
+    ch.setUint16(10, 0, true); ch.setUint16(12, dTime, true); ch.setUint16(14, dDate, true); ch.setUint32(16, crc, true);
+    ch.setUint32(20, bytes.length, true); ch.setUint32(24, bytes.length, true);
+    ch.setUint16(28, nB.length, true); ch.setUint32(42, offset, true);
+    central.push(new Uint8Array(ch.buffer), nB);
+    offset += 30 + nB.length + bytes.length;
+  };
+  const xml = s => enc.encode(s);
+  const n = sheets.length;
+  addFile('[Content_Types].xml', xml('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' + sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('') + '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'));
+  addFile('_rels/.rels', xml('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'));
+  addFile('xl/workbook.xml', xml('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' + sheets.map((s, i) => `<sheet name="${xEsc(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('') + '</sheets></workbook>'));
+  addFile('xl/_rels/workbook.xml.rels', xml('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('') + `<Relationship Id="rId${n + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`));
+  addFile('xl/styles.xml', xml('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><color rgb="FF16232E"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF16232E"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="2"><xf/><xf fontId="1" fillId="2" applyFont="1" applyFill="1"/></cellXfs></styleSheet>'));
+  sheets.forEach((s, i) => addFile(`xl/worksheets/sheet${i + 1}.xml`, xml(sheetXml(s.rows))));
+  const eocd = new DataView(new ArrayBuffer(22));
+  const centralLen = central.reduce((a, b) => a + b.length, 0);
+  eocd.setUint32(0, 0x06054b50, true); eocd.setUint16(8, n, true); eocd.setUint16(10, n, true);
+  eocd.setUint32(12, centralLen, true); eocd.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, new Uint8Array(eocd.buffer)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+
+function exportWorkbook(f) {
+  const ins = rowsFor('IN', f), outs = rowsFor('OUT', f), stk = stockFor(f);
+  const mvSheet = (rows, sumLabel) => [MV_HEADERS, ...rows.map(mvRow), [], [sumLabel, rows.reduce((s, m) => s + m.qty, 0)], ['Report window', windowNote(f)]];
+  return buildXlsx([
+    { name: 'Check-in Report', rows: mvSheet(ins, 'Total in') },
+    { name: 'Check-out Report', rows: mvSheet(outs, 'Total out') },
+    { name: 'Stock on hand', rows: [['Product ID', 'Product name', 'Unit', 'Checked in', 'Checked out', 'On hand'], ...stk.map(s => [s.productId, s.productName, s.unit, s.inQty, s.outQty, s.onHand]), [], ['Total units on hand', stk.reduce((s, r) => s + r.onHand, 0)], ['Report window', windowNote(f)]] }
+  ]);
+}
+function exportCsv(kind, f) {
+  let head, data, label;
+  if (kind === 'IN') { head = MV_HEADERS; data = rowsFor('IN', f).map(mvRow); label = 'checkin'; }
+  else if (kind === 'OUT') { head = MV_HEADERS; data = rowsFor('OUT', f).map(mvRow); label = 'checkout'; }
+  else {
+    head = ['Product ID', 'Product name', 'Unit', 'Checked in', 'Checked out', 'On hand'];
+    data = stockFor(f).map(r => [r.productId, r.productName, r.unit, r.inQty, r.outQty, r.onHand]); label = 'stock';
+  }
+  const qq = v => { const s = String(v ?? ''); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  return { text: '\uFEFF' + [head, ...data].map(r => r.map(qq).join(',')).join('\r\n'), label };
+}
+function download(blobOrText, name, mime) {
+  const blob = typeof blobOrText === 'string' ? new Blob([blobOrText], { type: (mime || 'text/plain') + ';charset=utf-8' }) : blobOrText;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 5000);
+}
+/* ================= Google Sheets via Apps Script ================= */
+async function scriptPost(payload) {
+  if (!CFG.scriptUrl) throw new Error('Apps Script URL not set — connect it in Setup');
+  const res = await fetch(CFG.scriptUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload), redirect: 'follow' });
+  const t = await res.text();
+  if (!res.ok) throw new Error('Google responded HTTP ' + res.status);
+  if (/^\s*</.test(t) && !/"ok"\s*:\s*true/.test(t)) throw new Error('Apps Script returned a login/HTML page — set deployment access to "Anyone" (or "Anyone with a Google account").');
+}
+async function pushMovement(m) {
+  try {
+    await scriptPost({ movement: [m.ref, m.ts, m.type, m.productId, m.productName, m.qty, m.unit, m.note, m.operator] });
+    m.sync = 'ok'; delete m.lastSyncError;
+  } catch (e) { m.sync = 'error'; m.lastSyncError = String(e.message || e).slice(0, 200); }
+  saveDB(); return m.sync === 'ok';
+}
+async function pushStock() {
+  const o = onHand();
+  const rows = [['Product ID', 'Product Name', 'Unit', 'On hand', 'Updated'],
+    ...Object.values(DB.products).map(p => [p.id, p.name, p.unit, o[p.id] || 0, new Date().toISOString()])];
+  await scriptPost({ stock: rows });
+  return rows.length - 1;
+}
+async function syncAll(silent) {
+  const jobs = DB.movements.filter(m => m.sync === 'pending' || m.sync === 'error');
+  let ok = 0, err = 0;
+  for (const m of jobs) (await pushMovement(m)) ? ok++ : err++;
+  let stockRows = null, stockErr = null;
+  try { stockRows = await pushStock(); } catch (e) { stockErr = String(e.message || e); }
+  if (!silent) {
+    if (!jobs.length && stockErr) toast('Movements already synced, but the Stock tab failed: ' + stockErr, 'error');
+    else toast(`Sheets updated — ${ok} movement(s) pushed${err ? `, ${err} failed` : ''}${stockRows != null && !stockErr ? `, Stock tab (${stockRows} SKUs) refreshed` : ''}`);
+    renderAll();
+  }
+  return { ok, err, stockRows, stockErr };
+}
+
+/* ================= UI ================= */
+function toast(msg, kind = '') {
+  const t = document.createElement('div');
+  t.className = 'toast' + (kind ? ' is-' + kind : '');
+  t.textContent = msg;
+  $('#toasts').appendChild(t);
+  setTimeout(() => { t.style.opacity = '0'; t.style.transition = 'opacity .3s'; setTimeout(() => t.remove(), 350); }, 4200);
+}
+$$('.tab').forEach(b => b.addEventListener('click', () => {
+  $$('.tab').forEach(x => x.classList.toggle('is-active', x === b));
+  $$('.view').forEach(v => v.classList.toggle('is-active', v.id === 'view-' + b.dataset.view));
+  if (b.dataset.view === 'reports') loadReport();
+  if (b.dataset.view === 'setup') renderConn();
+}));
+
+function renderAll() { renderStats(); renderFeed(); renderPill(); renderDatalist(); renderConn(); }
+
+function renderStats() {
+  const t = todayKey();
+  let ins = 0, outs = 0;
+  for (const m of DB.movements) if (m.ts.slice(0, 10) === t) (m.type === 'IN' ? ins += m.qty : outs += m.qty);
+  $('#stIn').textContent = fmtNum(ins);
+  $('#stOut').textContent = fmtNum(outs);
+  $('#stSku').textContent = Object.keys(DB.products).length;
+  $('#stHand').textContent = fmtNum(Object.values(onHand()).reduce((a, b) => a + b, 0));
+}
+function renderFeed() {
+  const t = todayKey();
+  const rows = DB.movements.filter(m => m.ts.slice(0, 10) === t).sort((a, b) => a.ts < b.ts ? 1 : -1);
+  $('#feedSub').textContent = rows.length ? rows.length + ' movements' : '—';
+  $('#feedEmpty').hidden = rows.length > 0;
+  const oh = onHand();
+  $('#feed').innerHTML = rows.map(m => `
+    <li class="tk is-${m.type.toLowerCase()}">
+      <div class="sig"><span class="ref">${esc(m.ref)}</span><span class="time">${fTime(m.ts)}${m.operator ? ' · ' + esc(m.operator) : ''}</span></div>
+      <div class="who"><div class="pid">${esc(m.productId)}</div><div class="pname">${esc(m.productName)}${m.note ? ' · ' + esc(m.note) : ''}</div></div>
+      <div class="qty"><span class="arrow">${m.type === 'IN' ? '▸+' : '◂−'}</span>${fmtNum(m.qty)} ${esc(m.unit)}<small>on ${fmtNum(oh[m.productId] ?? 0)}</small><span class="syncdot ${m.sync}" title="${esc(m.sync === 'error' ? m.lastSyncError || 'sync error' : SYNC_LABEL[m.sync] || m.sync)}"></span></div>
+    </li>`).join('');
+}
+function renderPill() {
+  const el = $('#sheetPill'), txt = $('#sheetPillText');
+  const queued = DB.movements.filter(m => m.sync === 'pending' || m.sync === 'error').length;
+  el.className = 'sheet-pill';
+  if (!CFG.scriptUrl) { el.classList.add('is-off'); txt.textContent = 'Local only · connect Sheets in Setup'; }
+  else if (queued) { el.classList.add(queued && DB.movements.some(m => m.sync === 'error') ? 'is-error' : 'is-pending'); txt.textContent = `Sheets: ${queued} queued`; }
+  else { el.classList.add('is-ok'); txt.textContent = 'Sheets: in sync'; }
+  $('#btnSync').style.display = CFG.scriptUrl && queued ? '' : 'none';
+}
+function renderDatalist() {
+  $('#knownProducts').innerHTML = Object.values(DB.products).map(p => `<option value="${esc(p.name)}">${esc(p.id)} · ${esc(p.unit)}</option>`).join('');
+}
+function renderConn() {
+  const queued = DB.movements.filter(m => m.sync === 'pending').length;
+  const failed = DB.movements.filter(m => m.sync === 'error').length;
+  const synced = DB.movements.filter(m => m.sync === 'ok').length;
+  $('#connInfo').innerHTML = `<dt>Mode</dt><dd>${CFG.scriptUrl ? 'Apps Script webhook → your Google Spreadsheet' : 'Local only — data saved in this browser'}</dd>${CFG.scriptUrl ? `<dt>Web app URL</dt><dd>${esc(CFG.scriptUrl)}</dd>` : ''}`;
+  $('#counterStrip').innerHTML = `
+    <span class="chip">${DB.movements.length} movements</span>
+    <span class="chip" style="background:var(--in)">✓ ${synced} synced</span>
+    <span class="chip" style="background:#C98A17">⏳ ${queued} queued</span>
+    <span class="chip" style="background:var(--out)">✗ ${failed} failed</span>`;
+  $('#cWebApp').value = CFG.scriptUrl || '';
+}
+function msg(text, ok) { const m = $('#setupMsg'); m.textContent = text; m.className = 'setup-msg ' + (ok ? 'is-ok' : 'is-error'); }
+
+/* movement form */
+let submitType = null, lastType = 'IN';
+$$('.bigbtn').forEach(b => b.addEventListener('click', () => { submitType = b.dataset.type; }));
+$('#fId').addEventListener('input', () => {
+  const p = DB.products[norm($('#fId').value)];
+  if (p) { $('#fName').value = p.name; $('#fUnit').value = p.unit; }
+});
+$$('.st-btn').forEach(b => b.addEventListener('click', () => {
+  const i = $('#fQty');
+  i.value = Math.max(1, Math.round((Number(i.value || 0) + Number(b.dataset.step)) * 1e3) / 1e3);
+}));
+$('#moveForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const type = submitType || lastType; submitType = null;
+  const productId = norm($('#fId').value);
+  const qty = Number($('#fQty').value);
+  if (!productId) { $('#fId').focus(); return toast('ID Product is required — type or scan it first.', 'warn'); }
+  if (!(qty > 0) || !isFinite(qty)) { $('#fQty').focus(); return toast('Quantity must be a positive number (e.g. 5).', 'warn'); }
+  if (type === 'OUT') {
+    const have = Math.round(((onHand()[productId] || 0)) * 1e6) / 1e6;
+    if (have < qty) return toast(`Only ${fmtNum(have)} on hand for ${productId} — check-out blocked.`, 'error');
+  }
+  const m = addMovement({ type, productId, productName: $('#fName').value, unit: $('#fUnit').value, qty, note: $('#fNote').value, operator: $('#fOperator').value });
+  lastType = type;
+  const st = $('#stamp');
+  st.classList.remove('on', 'in', 'out'); void st.offsetWidth;
+  st.classList.add(type === 'IN' ? 'in' : 'out');
+  $('#stampText').textContent = type === 'IN' ? 'IN ✓' : 'OUT ✓';
+  st.classList.add('on');
+  toast(`${m.productId} · ${fmtNum(qty)} ${m.unit} ${type === 'IN' ? 'checked in' : 'checked out'} — on hand ${fmtNum(onHand()[m.productId])}`);
+  $('#fId').value = ''; $('#fNote').value = ''; $('#fQty').value = 1; $('#fId').focus();
+  renderAll();
+  if (CFG.scriptUrl) pushMovement(m).then(ok => { if (!ok) toast('Logged locally — Sheets sync failed: ' + m.lastSyncError, 'error'); renderAll(); });
+});
+
+/* reports */
+let REP_TYPE = 'IN';
+$$('.seg-btn[data-type]').forEach(b => b.addEventListener('click', () => {
+  $$('.seg-btn[data-type]').forEach(x => x.classList.toggle('is-active', x === b));
+  REP_TYPE = b.dataset.type; loadReport();
+}));
+$('#rRefresh').addEventListener('click', loadReport);
+function loadReport() {
+  const f = filters();
+  let rows, total, kind = REP_TYPE;
+  if (kind === 'IN') { rows = rowsFor('IN', f); total = rows.reduce((s, m) => s + m.qty, 0); }
+  else if (kind === 'OUT') { rows = rowsFor('OUT', f); total = rows.reduce((s, m) => s + m.qty, 0); }
+  else { rows = stockFor(f); total = rows.reduce((s, r) => s + r.onHand, 0); }
+  $('#chipCount').textContent = rows.length + (kind === 'STOCK' ? ' products' : ' rows');
+  $('#chipQty').textContent = fmtNum(total || 0) + ' units';
+  $('#chipWin').textContent = windowNote(f);
+  renderRepTable(kind, rows);
+}
+const badge = m => `<span class="badge ${m.sync}">${m.sync === 'local' ? 'local' : m.sync}</span>`;
+function renderRepTable(kind, rows) {
+  $('#repEmpty').hidden = rows.length > 0;
+  let head, body;
+  if (kind === 'STOCK') {
+    head = ['Product ID', 'Product name', 'Unit', 'Checked in (window)', 'Checked out (window)', 'On hand'];
+    body = rows.map(s => `<tr><td class="id">${esc(s.productId)}</td><td>${esc(s.productName)}</td><td>${esc(s.unit)}</td>
+      <td class="num t-in">${s.inQty ? '+' + fmtNum(s.inQty) : '·'}</td><td class="num t-out">${s.outQty ? '−' + fmtNum(s.outQty) : '·'}</td>
+      <td class="num" style="font-weight:700;color:${s.onHand < 0 ? 'var(--out)' : 'inherit'}">${fmtNum(s.onHand)}</td></tr>`);
+  } else {
+    head = ['Ref', 'Date & time', 'Product ID', 'Product name', 'Qty', 'Unit', 'Note / operator', 'Sheet'];
+    body = rows.map(m => `<tr><td class="id">${esc(m.ref)}</td><td class="num" style="text-align:left;white-space:nowrap">${fDT(m.ts)}</td>
+      <td class="id">${esc(m.productId)}</td><td>${esc(m.productName)}${m.operator ? ` <span style="color:var(--muted)">· ${esc(m.operator)}</span>` : ''}</td>
+      <td class="num ${m.type === 'IN' ? 't-in' : 't-out'}">${m.type === 'IN' ? '▸+' : '◂−'}${fmtNum(m.qty)}</td>
+      <td class="num" style="text-align:left">${esc(m.unit)}</td><td>${esc(m.note || '—')}</td><td>${badge(m)}</td></tr>`);
+  }
+  $('#repTable').innerHTML = `<thead><tr>${head.map(h => `<th${h === 'Qty' || h.includes('Checked') || h === 'On hand' ? ' style="text-align:right"' : ''}>${esc(h)}</th>`).join('')}</tr></thead><tbody>${body.join('')}</tbody>`;
+}
+$('#btnXlsx').addEventListener('click', () => {
+  download(exportWorkbook(filters()), `stock-report-${todayKey().replace(/-/g, '')}.xlsx`);
+  toast('Excel workbook downloaded — 3 sheets: Check-in, Check-out, Stock.');
+});
+$('#btnCsv').addEventListener('click', () => {
+  const { text, label } = exportCsv(REP_TYPE, filters());
+  download(text, `${label}-report-${todayKey().replace(/-/g, '')}.csv`, 'text/csv');
+});
+$('#btnSync').addEventListener('click', async () => {
+  $('#btnSync').disabled = true; $('#btnSync').textContent = 'Pushing…';
+  try { await syncAll(false); } catch (e) { toast(e.message, 'error'); }
+  $('#btnSync').disabled = false; $('#btnSync').textContent = 'Push pending to Sheets';
+});
+
+/* setup buttons */
+$('#btnConnect').addEventListener('click', async () => {
+  const url = $('#cWebApp').value.trim();
+  if (!/^https:\/\/script\.google\.com\//.test(url)) return msg('Paste the Apps Script Web app URL (starts with https://script.google.com/…/exec).', false);
+  msg('Connecting…', true);
+  CFG.scriptUrl = url; saveCfg();
+  try { await scriptPost({ ping: true, headers: MV_HEADERS }); msg('Connected. Queued rows will now push.', true); await syncAll(true); renderAll(); toast('Google Sheets connected — test row accepted.'); }
+  catch (e) { msg('Connection failed: ' + e.message, false); renderAll(); }
+});
+$('#btnDisconnect').addEventListener('click', () => { delete CFG.scriptUrl; saveCfg(); msg('Disconnected — movements will be stored locally only.', true); renderAll(); });
+$('#btnCopyCode').addEventListener('click', async e => {
+  e.preventDefault();
+  try { await navigator.clipboard.writeText($('#gsCode').textContent); toast('Apps Script code copied.'); }
+  catch { const r = document.createRange(); r.selectNodeContents($('#gsCode')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast('Code selected — press Ctrl+C.'); }
+});
+$('#btnBackup').addEventListener('click', () => download(JSON.stringify(DB, null, 1), `dockline-backup-${todayKey().replace(/-/g, '')}.json`, 'application/json'));
+$('#fRestore').addEventListener('change', async e => {
+  const file = e.target.files[0]; if (!file) return;
+  try {
+    const d = JSON.parse(await file.text());
+    if (!d || !Array.isArray(d.movements) || typeof d.products !== 'object') throw new Error('Not a Dockline backup file');
+    DB = d; DB.counter = Math.max(DB.counter || 0, ...DB.movements.map(m => m.id || 0)); saveDB(); renderAll(); loadReport();
+    toast(`Backup restored — ${DB.movements.length} movements.`);
+  } catch (err) { toast('Restore failed: ' + err.message, 'error'); }
+  e.target.value = '';
+});
+$('#btnWipe').addEventListener('click', () => {
+  if (!confirm('Delete ALL movements and products from this browser? Download a backup first if unsure.')) return;
+  DB = { counter: 0, products: {}, movements: [] }; saveDB(); renderAll(); loadReport(); toast('All data cleared.');
+});
+
+/* init */
+renderAll();
+if (CFG.scriptUrl && DB.movements.some(m => m.sync === 'pending' || m.sync === 'error')) syncAll(true).then(() => renderAll());
+window.addEventListener('load', () => $('#fId').focus());
+
+</script>
+</body>
+</html>
